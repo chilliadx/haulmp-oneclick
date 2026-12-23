@@ -1,0 +1,57 @@
+# HaulMP One-Click for Linux
+
+**One click, and everything is downloaded for you.** Sets up and starts [HaulMP](https://haulmp.com) for Euro Truck Simulator 2 on Linux.
+
+No hunting for files, no Protontricks, no launch options. Run one file and it gets Proton, WebView2 and HaulMP from their official sources. You only confirm Steam's prompts and click through HaulMP's own installer.
+
+**Beta.** Installing HaulMP and opening its launcher works on CachyOS with KDE and an AMD graphics card. Other distros, and a first install on a PC without Proton and WebView2, still need testers.
+
+Unofficial. Not affiliated with HaulMP or SCS Software, and HaulMP only supports Windows. No HaulMP, game or Microsoft files are included: they are downloaded from their owners. It does not bypass HaulMP's checks or anti-cheat.
+
+## Use
+
+1. Install Steam (the normal package, not Flatpak), sign in, and own ETS2.
+2. Download `haulmp-oneclick.tar.gz` from Releases, extract it and run `haulmp-oneclick.sh`. If your file manager asks, choose **Execute** or **Run**. If it opens as text instead, open a terminal in that folder and run `./haulmp-oneclick.sh`.
+3. Agree to the setup, confirm anything Steam asks, and follow HaulMP's own installer window.
+
+After that, open **HaulMP** from your app menu. Start from there, not Steam's Play button.
+
+## What it does
+
+Each step is skipped if it is already done:
+
+1. Asks Steam to install ETS2, Proton Experimental and the Steam runtime
+2. Sets ETS2 to Proton Experimental (closes and reopens Steam, and backs up `config.vdf` first)
+3. Creates ETS2's Windows environment
+4. Downloads and installs Microsoft WebView2 (about 300 MB)
+5. Downloads and opens the official HaulMP installer
+6. Adds HaulMP to the app menu
+
+Protontricks, Winetricks, terminal commands and a `C:\Games\ETS2` link are not needed.
+
+Needs `python3`, `curl`, and `zenity` or `kdialog` for windows.
+
+## Options
+
+`--check` shows what is ready, `--install` repairs, `--uninstall` removes this tool but keeps HaulMP and ETS2.
+
+HaulMP's embedded browser keeps its normal sandbox. If its window is blank, try `HAULMP_BROWSER_FLAGS="--disable-gpu-compositing" ./haulmp-oneclick.sh`
+
+## Problems
+
+The log is `~/.local/share/haulmp-oneclick/haulmp.log`. Remove personal details before sharing it.
+
+When reporting a problem, include your distro, desktop, graphics card and the output of `./haulmp-oneclick.sh --check`.
+
+## Tests
+
+`tests/run.sh` runs the installer against a fake Steam, Proton and network.
+
+## Credits
+
+- The haulmp-linux contributors, whose launch script this builds on
+- Stormzwrld, Pagodah and the author of the HaulMP forum's Linux guide, who worked out the manual steps
+
+## License
+
+MIT, see [LICENSE](LICENSE). Launch logic derived from haulmp-linux.
