@@ -8,7 +8,7 @@ mk() {  # name, library dir -> fake home
   local st=$h/.local/share/Steam lib=${2:-$h/.local/share/Steam}; mkdir -p "$lib/steamapps/common"
   printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$st" "$lib" >"$st/steamapps/libraryfolders.vdf"
   printf '"InstallConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n\t\t\t\t"Note"\t\t"a { b"\n\t\t\t}\n\t\t}\n\t}\n}\n' >"$st/config/config.vdf"
-  printf '%s\n' "$lib" >"$h/lib"
+  printf '%s\n' "$lib" >"$h/lib"; echo 'MemAvailable: 16000000 kB' >"$h/meminfo"
   cat >"$h/bin/pgrep" <<'X'
 #!/bin/bash
 case "$*" in
@@ -52,7 +52,7 @@ if [ -e "$HOME/bad_file" ]; then echo '<html>' >"$o"; else printf MZ >"$o"; trun
 X
   chmod +x "$h/bin/"*; printf '%s\n' "$h"
 }
-go() { local h=$1; shift; env -i HOME="$h" PATH="$h/bin:/usr/bin:/bin" LANG=C HAULMP_POLL=0.1 timeout 40 bash "$S" "$@" </dev/null >"$h/out" 2>&1; echo $? >"$h/rc"; }
+go() { local h=$1; shift; env -i HOME="$h" PATH="$h/bin:/usr/bin:/bin" LANG=C HAULMP_POLL=0.1 HAULMP_MEMINFO="$h/meminfo" timeout 40 bash "$S" "$@" </dev/null >"$h/out" 2>&1; echo $? >"$h/rc"; }
 t() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: got '$2' want '$3'"; fi; }
 has() { if grep -qF -- "$3" "$2"; then echo "PASS $1"; else echo "FAIL $1"; tail -5 "$2"; fi; }
 no() { if grep -qF -- "$3" "$2" 2>/dev/null; then echo "FAIL $1"; else echo "PASS $1"; fi; }
@@ -76,6 +76,10 @@ fresh() {
 opens() { local h; h=$(mk opens); touch "$h/setup_opens"; go "$h" --yes; t "installer opens HaulMP itself" "$(cat "$h/rc")" 0
   has "notices HaulMP is open" "$h/out" "installed and open"; no "HaulMP not opened twice" "$h/calls" "proton HaulMP.Launcher.exe"
   go "$h"; has "next click opens it" "$h/calls" "proton HaulMP.Launcher.exe"; no "browser sandbox kept" "$h/calls" "no-sandbox"; }
+tips() { local h s; h=$(mk tips); go "$h" --yes; has "first start shows tips" "$h/out" "Alt+Tab"; no "enough memory, no warning" "$h/out" "low memory"
+  s="$h/.local/share/Steam/steamapps/compatdata/227300/pfx/drive_c/users/steamuser/AppData/Local/HaulMP/Skins"; mkdir -p "$s"; echo x >"$s/verified-packages.txt"
+  echo 'MemAvailable: 4000000 kB' >"$h/meminfo"; go "$h"; t "low memory still starts" "$(cat "$h/rc")" 0
+  has "low memory warned" "$h/out" "low memory: 3906 MB"; no "tips only on first start" "$h/out" "Alt+Tab"; }
 declined() { local h; h=$(mk declined); go "$h"; t "no consent stops" "$(cat "$h/rc")" 130; t "no consent changes nothing" "$(cat "$h/calls" 2>/dev/null)" ""; }
 nonet() { local h; h=$(mk nonet); touch "$h/net_down"; go "$h" --yes; t "no network fails" "$(cat "$h/rc")" 1; has "no network message" "$h/out" "Could not download"
   rm "$h/net_down"; go "$h" --yes; t "resumes after network returns" "$(cat "$h/rc")" 0; }
@@ -85,7 +89,7 @@ badsetup() { local h; h=$(mk badsetup); touch "$h/setup_fails"; go "$h" --yes; t
 gaming() { local h; h=$(mk gaming); touch "$h/steam_up" "$h/game_up"; go "$h" --yes; t "running game blocks" "$(cat "$h/rc")" 1; no "Steam not closed mid-game" "$h/calls" shutdown; }
 badvdf() { local h; h=$(mk badvdf); echo '"Other" { }' >"$h/.local/share/Steam/config/config.vdf"; go "$h" --yes; t "odd Steam config refused" "$(cat "$h/rc")" 1
   t "odd config untouched" "$(cat "$h/.local/share/Steam/config/config.vdf")" '"Other" { }'; }
-for f in fresh opens declined nonet badfile badsetup gaming badvdf; do $f >"$W/$f.res" 2>&1 & done; wait
+for f in fresh opens tips declined nonet badfile badsetup gaming badvdf; do $f >"$W/$f.res" 2>&1 & done; wait
 cat "$W"/*.res; r=$(grep -c '^FAIL' "$W"/*.res | awk -F: '{s+=$2} END{print s}')
 echo "passed $(cat "$W"/*.res | grep -c '^PASS'), failed $r"
 if [ "$r" = 0 ]; then rm -rf "${W:?}"; else echo "kept: $W"; fi

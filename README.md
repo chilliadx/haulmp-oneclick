@@ -4,7 +4,7 @@
 
 No hunting for files, no Protontricks, no launch options. Run one file and it gets Proton, WebView2 and HaulMP from their official sources. You only confirm Steam's prompts and click through HaulMP's own installer.
 
-**Beta.** Installing HaulMP and opening its launcher works on CachyOS with KDE and an AMD graphics card. Other distros, and a first install on a PC without Proton and WebView2, still need testers.
+**Beta.** Installing HaulMP, signing in and driving on a busy server works on CachyOS with KDE and an AMD graphics card. Other distros, and a first install on a PC without Proton and WebView2, still need testers.
 
 Unofficial. Not affiliated with HaulMP or SCS Software, and HaulMP only supports Windows. No HaulMP, game or Microsoft files are included: they are downloaded from their owners. It does not bypass HaulMP's checks or anti-cheat.
 
@@ -38,6 +38,11 @@ Needs `python3`, `curl`, and `zenity` or `kdialog` for windows.
 HaulMP's embedded browser keeps its normal sandbox. If its window is blank, try `HAULMP_BROWSER_FLAGS="--disable-gpu-compositing" ./haulmp-oneclick.sh`
 
 ## Problems
+
+- **Invisible mouse in the game:** HaulMP's sign-in window is probably open behind ETS2. Press `Alt+Tab`, finish signing in, then go back to the game.
+- **First start seems stuck:** HaulMP downloads its skins first, which can take several minutes.
+- **Stutter on busy servers:** close your browser and other big apps, and lower texture quality. 16 GB of memory can run low.
+- **No Discord status:** HaulMP cannot see Discord on Linux yet.
 
 The log is `~/.local/share/haulmp-oneclick/haulmp.log`. Remove personal details before sharing it.
 

@@ -4,7 +4,7 @@
 # Launch logic derived from haulmp-linux (MIT, haulmp-linux contributors).
 set -uo pipefail
 
-VERSION=0.1.1
+VERSION=0.1.2
 ETS2=227300
 PROTON=1493710                      # Proton Experimental
 SETUP_URL=https://accounts.haulmp.com/download
@@ -79,6 +79,27 @@ ask() {
     *) [[ -t 0 ]] || return 1
        local a; read -rp "$* [y/N] " a; [[ $a == [yY]* ]] ;;
   esac
+}
+
+# ---------- tips ----------
+first_start_tip() {   # until HaulMP has fetched its skins once
+  [[ ! -s $COMPAT/pfx/drive_c/users/steamuser/AppData/Local/HaulMP/Skins/verified-packages.txt ]] || return 0
+  local t="First start: HaulMP may download for several minutes before ETS2 opens. This is normal."$'\n\n'"If your mouse disappears in the game, press Alt+Tab, finish signing in in the HaulMP window, then go back to ETS2."
+  log "first start: showing tips"
+  case $UI in
+    zenity) zenity --info --no-markup --width=460 --title="HaulMP: first start" --text="$t" >/dev/null 2>&1 8>&- 9>&- & ;;
+    kdialog) kdialog --title "HaulMP: first start" --msgbox "$t" >/dev/null 2>&1 9>&- & ;;
+    *) printf '%s\n' "$t" ;;
+  esac
+}
+memory_tip() {
+  local mb; mb=$(awk '/^MemAvailable:/{print int($2/1024)}' "${HAULMP_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+  [[ -n $mb ]] && (( mb < 8000 )) || return 0
+  log "low memory: $mb MB free"
+  [[ $UI == term ]] || ! command -v notify-send >/dev/null ||
+    notify-send -a HaulMP -i dialog-warning "Low memory for busy servers" \
+      "About $((mb / 1024)) GB is free. Closing your browser and other big apps can reduce stutter." 2>/dev/null
+  return 0
 }
 
 # ---------- finding things ----------
@@ -280,7 +301,7 @@ run_setup() {
   in_prefix "$1" & pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if (( ! STARTED )) && launcher >/dev/null && launcher_up; then
-      STARTED=1; log "HaulMP is installed and open"; progress_close
+      STARTED=1; log "HaulMP is installed and open"; progress_close; first_start_tip; memory_tip
     fi
     alive; sleep "$POLL"
   done
@@ -360,6 +381,7 @@ do_launch() {
   start_steam
   exe=$(launcher) || die "HaulMP is not installed. Run this again with --install."
   [[ -z $flags ]] || export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=$flags
+  first_start_tip; memory_tip
   log "starting HaulMP version $(basename "$(dirname "${exe%/*}")")"
   in_prefix "$exe"; rc=$?
   log "HaulMP closed with status $rc"
