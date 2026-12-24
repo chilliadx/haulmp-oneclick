@@ -33,7 +33,7 @@ Needs `python3`, `curl`, and `zenity` or `kdialog` for windows.
 
 ## Discord status
 
-New in 0.1.3. A test status works with Vesktop. It has not been tested with HaulMP itself or the normal Discord app yet.
+New in 0.1.3. It works with HaulMP and Vesktop on one PC so far, and shows your truck, location, job and the player count once you are driving. The normal Discord app has not been tested yet.
 
 Off by default. To show your HaulMP status in Discord or Vesktop, right-click **HaulMP** in your app menu and choose **Turn on Discord status**, then start HaulMP. Discord's activity sharing must be on.
 
