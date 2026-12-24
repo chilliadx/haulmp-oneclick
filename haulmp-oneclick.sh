@@ -4,7 +4,7 @@
 # Launch logic derived from haulmp-linux (MIT, haulmp-linux contributors).
 set -uo pipefail
 
-VERSION=0.1.3
+VERSION=0.1.3.1
 ETS2=227300
 PROTON=1493710                      # Proton Experimental
 SETUP_URL=https://accounts.haulmp.com/download
@@ -283,6 +283,8 @@ in_prefix() {
     export STEAM_COMPAT_INSTALL_PATH=$GAME STEAM_COMPAT_APP_ID=$ETS2 SteamAppId=$ETS2 SteamGameId=$ETS2
     STEAM_COMPAT_LIBRARY_PATHS=$(IFS=:; printf '%s' "${LIBS[*]/%//steamapps}"); export STEAM_COMPAT_LIBRARY_PATHS
     if [[ $1 == /* ]]; then export STEAM_COMPAT_MOUNTS=${1%/*}; cd "${1%/*}" || exit 1; else cd "$GAME" || exit 1; fi
+    # Proton's controller helper gets in front of HaulMP's sign-in window and hides the mouse.
+    export PROTON_USE_XALIA=${PROTON_USE_XALIA:-0}
     [[ ${PROTON_LOG:-0} != 1 ]] || export PROTON_LOG_DIR=$DATA
     cmd=("$PROTON_DIR/proton" waitforexitandrun "$@")
     [[ -z $RUNTIME ]] || cmd=("$RUNTIME" --verb=waitforexitandrun -- "${cmd[@]}")

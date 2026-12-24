@@ -47,7 +47,8 @@ HaulMP's embedded browser keeps its normal sandbox. If its window is blank, try 
 
 ## Problems
 
-- **Invisible mouse in the game:** HaulMP's sign-in window is probably open behind ETS2. Press `Alt+Tab`, finish signing in, then go back to the game.
+- **Invisible mouse when signing in:** 0.1.3.1 should fix this by turning off Xalia, Proton's controller helper for launcher windows. If it still happens, press `Alt+Tab`, finish signing in, then go back to the game.
+- **Controller does not work in HaulMP's windows:** that is Xalia being off. To turn it back on, start with `PROTON_USE_XALIA=1 ./haulmp-oneclick.sh`
 - **First start seems stuck:** HaulMP downloads its skins first, which can take several minutes.
 - **Stutter on busy servers:** close your browser and other big apps, and lower texture quality. 16 GB of memory can run low.
 - **No Discord status:** turn it on first (see above), and open Discord before HaulMP.

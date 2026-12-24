@@ -34,7 +34,7 @@ esac
 X
   cat >"$h/bin/fakeproton" <<'X'
 #!/bin/bash
-echo "proton ${2##*/} ${*:3} | $STEAM_COMPAT_LIBRARY_PATHS | ${WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:-} | discord=${HAULMP_DISCORD:+on} ${PROTON_REMOTE_DEBUG_CMD:-}" >>"$HOME/calls"
+echo "proton ${2##*/} ${*:3} | $STEAM_COMPAT_LIBRARY_PATHS | ${WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:-} | discord=${HAULMP_DISCORD:+on} ${PROTON_REMOTE_DEBUG_CMD:-} | xalia=${PROTON_USE_XALIA:-}" >>"$HOME/calls"
 C="$STEAM_COMPAT_DATA_PATH/pfx/drive_c"; H="$C/users/steamuser/AppData/Local/HaulMP/Client"
 case "$2" in
   wineboot) mkdir -p "$C/windows"; touch "$C/../system.reg";;
@@ -84,6 +84,7 @@ tips() { local h s; h=$(mk tips); go "$h" --yes; has "first start shows tips" "$
   echo 'MemAvailable: 4000000 kB' >"$h/meminfo"; go "$h"; t "low memory still starts" "$(cat "$h/rc")" 0
   has "low memory warned" "$h/out" "low memory: 3906 MB"; no "tips only on first start" "$h/out" "Alt+Tab"; }
 discord() { local h; h=$(mk discord); go "$h" --yes; has "Discord off by default" "$h/calls" "discord= "
+  has "Xalia off for the mouse fix" "$h/calls" "xalia=0"
   t "relay tests" "$(python3 -I "$(dirname "$S")/tests/relay_test.py" 2>&1 | tail -n1)" "relay ok"
   go "$h" --discord-on; t "Discord switched on" "$(cat "$h/rc")" 0; : >"$h/calls"; go "$h"
   has "bridge started beside HaulMP" "$h/calls" "discord=on \"$h/.local/share/haulmp-oneclick/discord/haulmp-discord.exe\""
