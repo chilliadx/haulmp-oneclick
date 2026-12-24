@@ -34,11 +34,14 @@ esac
 X
   cat >"$h/bin/fakeproton" <<'X'
 #!/bin/bash
-echo "proton ${2##*/} ${*:3} | $STEAM_COMPAT_LIBRARY_PATHS | ${WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:-}" >>"$HOME/calls"
+echo "proton ${2##*/} ${*:3} | $STEAM_COMPAT_LIBRARY_PATHS | ${WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:-} | discord=${HAULMP_DISCORD:+on} ${PROTON_REMOTE_DEBUG_CMD:-}" >>"$HOME/calls"
 C="$STEAM_COMPAT_DATA_PATH/pfx/drive_c"; H="$C/users/steamuser/AppData/Local/HaulMP/Client"
 case "$2" in
   wineboot) mkdir -p "$C/windows"; touch "$C/../system.reg";;
   *WebView2.exe) mkdir -p "$C/Program Files (x86)/W"; touch "$C/Program Files (x86)/W/msedgewebview2.exe";;
+  *HaulMP.Launcher.exe) [ -z "${HAULMP_DISCORD:-}" ] || { # behave like the bridge: Proton waits until the relay ends
+    touch "$HOME/launcher_up"; (sleep 0.5; rm "$HOME/launcher_up") &
+    exec 5<>"/dev/tcp/127.0.0.1/${HAULMP_DISCORD%%:*}"; printf '%sC' "${HAULMP_DISCORD#*:}" >&5; read -r -t 15 -u 5; [ $? = 1 ] && echo "bridge released" >>"$HOME/calls"; };;
   *HaulMP-Setup.exe) [ -e "$HOME/setup_fails" ] && exit 1
     mkdir -p "$H/versions/924/launcher"; echo 924 >"$H/current.txt"; touch "$H/versions/924/launcher/HaulMP.Launcher.exe"
     [ -e "$HOME/setup_opens" ] && { touch "$HOME/launcher_up"; sleep 1; rm "$HOME/launcher_up"; }; true;;
@@ -80,6 +83,14 @@ tips() { local h s; h=$(mk tips); go "$h" --yes; has "first start shows tips" "$
   s="$h/.local/share/Steam/steamapps/compatdata/227300/pfx/drive_c/users/steamuser/AppData/Local/HaulMP/Skins"; mkdir -p "$s"; echo x >"$s/verified-packages.txt"
   echo 'MemAvailable: 4000000 kB' >"$h/meminfo"; go "$h"; t "low memory still starts" "$(cat "$h/rc")" 0
   has "low memory warned" "$h/out" "low memory: 3906 MB"; no "tips only on first start" "$h/out" "Alt+Tab"; }
+discord() { local h; h=$(mk discord); go "$h" --yes; has "Discord off by default" "$h/calls" "discord= "
+  t "relay tests" "$(python3 -I "$(dirname "$S")/tests/relay_test.py" 2>&1 | tail -n1)" "relay ok"
+  go "$h" --discord-on; t "Discord switched on" "$(cat "$h/rc")" 0; : >"$h/calls"; go "$h"
+  has "bridge started beside HaulMP" "$h/calls" "discord=on \"$h/.local/share/haulmp-oneclick/discord/haulmp-discord.exe\""
+  has "bridge ends with the game" "$h/calls" "bridge released"; t "closes normally with Discord on" "$(cat "$h/rc")" 0
+  t "no relay left behind" "$(pgrep -f "$h/.local/share/haulmp-oneclick/discord/relay.py")" ""
+  go "$h" --discord-off; : >"$h/calls"; go "$h"; has "Discord switched off again" "$h/calls" "discord= "
+  go "$h" --uninstall --yes; t "Discord files removed" "$(find "$h/.local/share/haulmp-oneclick" 2>/dev/null)" ""; }
 declined() { local h; h=$(mk declined); go "$h"; t "no consent stops" "$(cat "$h/rc")" 130; t "no consent changes nothing" "$(cat "$h/calls" 2>/dev/null)" ""; }
 nonet() { local h; h=$(mk nonet); touch "$h/net_down"; go "$h" --yes; t "no network fails" "$(cat "$h/rc")" 1; has "no network message" "$h/out" "Could not download"
   rm "$h/net_down"; go "$h" --yes; t "resumes after network returns" "$(cat "$h/rc")" 0; }
@@ -89,7 +100,7 @@ badsetup() { local h; h=$(mk badsetup); touch "$h/setup_fails"; go "$h" --yes; t
 gaming() { local h; h=$(mk gaming); touch "$h/steam_up" "$h/game_up"; go "$h" --yes; t "running game blocks" "$(cat "$h/rc")" 1; no "Steam not closed mid-game" "$h/calls" shutdown; }
 badvdf() { local h; h=$(mk badvdf); echo '"Other" { }' >"$h/.local/share/Steam/config/config.vdf"; go "$h" --yes; t "odd Steam config refused" "$(cat "$h/rc")" 1
   t "odd config untouched" "$(cat "$h/.local/share/Steam/config/config.vdf")" '"Other" { }'; }
-for f in fresh opens tips declined nonet badfile badsetup gaming badvdf; do $f >"$W/$f.res" 2>&1 & done; wait
+for f in fresh opens tips discord declined nonet badfile badsetup gaming badvdf; do $f >"$W/$f.res" 2>&1 & done; wait
 cat "$W"/*.res; r=$(grep -c '^FAIL' "$W"/*.res | awk -F: '{s+=$2} END{print s}')
 echo "passed $(cat "$W"/*.res | grep -c '^PASS'), failed $r"
 if [ "$r" = 0 ]; then rm -rf "${W:?}"; else echo "kept: $W"; fi

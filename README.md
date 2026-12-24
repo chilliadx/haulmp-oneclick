@@ -31,6 +31,14 @@ Protontricks, Winetricks, terminal commands and a `C:\Games\ETS2` link are not n
 
 Needs `python3`, `curl`, and `zenity` or `kdialog` for windows.
 
+## Discord status
+
+New in 0.1.3, which is not in Releases yet, and not tested with the real Discord or HaulMP so far.
+
+Off by default. To show your HaulMP status in Discord or Vesktop, right-click **HaulMP** in your app menu and choose **Turn on Discord status**, then start HaulMP. Discord's activity sharing must be on.
+
+It uses a small helper that runs beside HaulMP and passes its status messages to Discord on your PC. It does not touch HaulMP, ETS2 or the anti-cheat, but HaulMP's team has not approved it, so use it at your own risk. The source is in [`discord/`](discord), and `discord/build.sh` rebuilds the same `haulmp-discord.exe`.
+
 ## Options
 
 `--check` shows what is ready, `--install` repairs, `--uninstall` removes this tool but keeps HaulMP and ETS2.
@@ -42,7 +50,7 @@ HaulMP's embedded browser keeps its normal sandbox. If its window is blank, try 
 - **Invisible mouse in the game:** HaulMP's sign-in window is probably open behind ETS2. Press `Alt+Tab`, finish signing in, then go back to the game.
 - **First start seems stuck:** HaulMP downloads its skins first, which can take several minutes.
 - **Stutter on busy servers:** close your browser and other big apps, and lower texture quality. 16 GB of memory can run low.
-- **No Discord status:** HaulMP cannot see Discord on Linux yet.
+- **No Discord status:** turn it on first (see above), and open Discord before HaulMP.
 
 The log is `~/.local/share/haulmp-oneclick/haulmp.log`. Remove personal details before sharing it.
 

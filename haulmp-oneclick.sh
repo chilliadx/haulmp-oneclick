@@ -4,7 +4,7 @@
 # Launch logic derived from haulmp-linux (MIT, haulmp-linux contributors).
 set -uo pipefail
 
-VERSION=0.1.2
+VERSION=0.1.3
 ETS2=227300
 PROTON=1493710                      # Proton Experimental
 SETUP_URL=https://accounts.haulmp.com/download
@@ -18,6 +18,7 @@ POLL=${HAULMP_POLL:-3}
 SELF=$(realpath "${BASH_SOURCE[0]}")
 STEAM='' GAME='' COMPAT='' PROTON_DIR='' RUNTIME='' RUNTIME_ID='' UI=term ZPID=''
 YES=0
+RELAY=''
 STARTED=0                           # HaulMP's installer opened HaulMP itself
 LIBS=()
 
@@ -27,6 +28,8 @@ haulmp-oneclick $VERSION
   (no option)   install what is missing, then start HaulMP
   --install     install or repair, without starting HaulMP afterwards
   --check       show what is ready; changes nothing
+  --discord-on  show your HaulMP status in Discord (off by default)
+  --discord-off stop showing it
   --uninstall   remove this tool and its menu entry (keeps HaulMP and ETS2)
   --yes         do not ask questions
 Environment: STEAM_ROOT_OVERRIDE, HAULMP_BROWSER_FLAGS, PROTON_LOG=1
@@ -170,6 +173,8 @@ haulmp_up() { pgrep -u "$UID" -f '^[A-Z]:.*HaulMP(\.Launcher|-Setup)?\.exe' >/de
 
 launcher_up() { pgrep -u "$UID" -f '^[A-Z]:.*HaulMP\.Launcher\.exe' >/dev/null; }
 
+ets2_up() { pgrep -u "$UID" -f '^[A-Z]:.*eurotrucks2\.exe' >/dev/null; }
+
 # ---------- Steam ----------
 wait_until() {  # seconds, command...
   local end=$((SECONDS + $1)); shift
@@ -295,6 +300,43 @@ fetch() {  # url, file, minimum size, description
   mv -f "$2.part" "$2"
 }
 
+# ---------- Discord status ----------
+# HaulMP -> haulmp-discord.exe (beside HaulMP) -> relay.py -> Discord on Linux.
+discord_start() {
+  local dir=$DATA/discord cfg=''
+  [[ -e $DATA/discord-on && -f $dir/haulmp-discord.exe && -f $dir/relay.py && -z ${PROTON_REMOTE_DEBUG_CMD:-} ]] || return 0
+  exec 7< <(exec 8>&- 9>&-; exec python3 -I "$dir/relay.py")
+  RELAY=$!
+  read -r -t 5 -u 7 cfg; exec 7<&-
+  if [[ ! $cfg =~ ^[0-9]+:[0-9a-f]{32}$ ]]; then log "Discord status could not start"; discord_stop; return 0; fi
+  export HAULMP_DISCORD=$cfg PROTON_REMOTE_DEBUG_CMD="\"$dir/haulmp-discord.exe\""
+  log "Discord status is on"
+  discord_watch 8>&- 9>&- &
+}
+discord_stop() { [[ -z $RELAY ]] || kill "$RELAY" 2>/dev/null; RELAY=''; return 0; }
+# Proton waits for the bridge too, so end it once HaulMP and ETS2 are closed.
+discord_watch() {
+  local seen=0 missed=0 end=$((SECONDS + 120))
+  while kill -0 "$RELAY" 2>/dev/null; do
+    if launcher_up || ets2_up; then seen=1 missed=0
+    elif (( seen )); then missed=$((missed + 1)); (( missed < 3 )) || break
+    elif (( SECONDS >= end )); then break; fi
+    sleep "$POLL"
+  done
+  discord_stop
+}
+do_discord() {  # on|off
+  mkdir -p "$DATA"
+  if [[ $1 == on ]]; then
+    [[ -f $DATA/discord/haulmp-discord.exe || -f ${SELF%/*}/discord/haulmp-discord.exe ]] || die "The Discord files are missing. Download the full package again."
+    : >"$DATA/discord-on"
+  else rm -f "${DATA:?}/discord-on"; fi
+  echo "Discord status is $1. It applies the next time you start HaulMP."
+  [[ $UI == term ]] || ! command -v notify-send >/dev/null ||
+    notify-send -a HaulMP -i steam_icon_$ETS2 "Discord status is $1" "It applies the next time you start HaulMP." 2>/dev/null
+  return 0
+}
+
 # HaulMP's installer opens HaulMP when it is done and keeps running with it.
 run_setup() {
   local pid
@@ -312,6 +354,10 @@ run_setup() {
 add_menu() {
   mkdir -p "$DATA" "${MENU%/*}"
   [[ $SELF == "$DATA/haulmp-oneclick.sh" ]] || install -m 755 "$SELF" "$DATA/haulmp-oneclick.sh" || die "Could not install into $DATA"
+  if [[ -d ${SELF%/*}/discord && ${SELF%/*} != "$DATA" ]]; then
+    mkdir -p "$DATA/discord"
+    install -m 644 "${SELF%/*}/discord/"{haulmp-discord.exe,relay.py} "$DATA/discord/" || log "Discord files were not installed"
+  fi
   cat >"$MENU" <<D
 [Desktop Entry]
 Type=Application
@@ -321,6 +367,15 @@ Exec="$DATA/haulmp-oneclick.sh"
 Icon=steam_icon_$ETS2
 Terminal=false
 Categories=Game;
+Actions=discord-on;discord-off;
+
+[Desktop Action discord-on]
+Name=Turn on Discord status
+Exec="$DATA/haulmp-oneclick.sh" --discord-on
+
+[Desktop Action discord-off]
+Name=Turn off Discord status
+Exec="$DATA/haulmp-oneclick.sh" --discord-off
 D
 }
 installed() {
@@ -383,7 +438,9 @@ do_launch() {
   [[ -z $flags ]] || export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=$flags
   first_start_tip; memory_tip
   log "starting HaulMP version $(basename "$(dirname "${exe%/*}")")"
+  discord_start
   in_prefix "$exe"; rc=$?
+  discord_stop
   log "HaulMP closed with status $rc"
   return $rc
 }
@@ -408,9 +465,9 @@ do_uninstall() {
   ask "Remove the HaulMP one-click tool? HaulMP itself and ETS2 stay installed." || return 130
   local f
   for f in WebView2.exe WebView2.exe.part HaulMP-Setup.exe HaulMP-Setup.exe.part; do rm -f "${CACHE:?}/$f"; done
-  for f in haulmp-oneclick.sh haulmp.log haulmp.log.old .lock; do rm -f "${DATA:?}/$f"; done
+  for f in haulmp-oneclick.sh haulmp.log haulmp.log.old .lock discord-on discord/haulmp-discord.exe discord/relay.py; do rm -f "${DATA:?}/$f"; done
   rm -f "${MENU:?}"
-  rmdir "$DATA" "$CACHE" 2>/dev/null
+  rmdir "$DATA/discord" "$DATA" "$CACHE" 2>/dev/null
   echo "Removed."
 }
 
@@ -419,6 +476,7 @@ main() {
   for a in "$@"; do
     case $a in
       --install) mode=install ;; --check) mode=check ;; --uninstall) mode=uninstall ;;
+      --discord-on) mode=on ;; --discord-off) mode=off ;;
       --yes) YES=1 ;; -h|--help) usage; return 0 ;; *) usage >&2; return 2 ;;
     esac
   done
@@ -426,12 +484,13 @@ main() {
   if [[ $mode == check ]]; then do_check; return; fi
   pick_ui
   if [[ $mode == uninstall ]]; then do_uninstall; return; fi
+  if [[ $mode == on || $mode == off ]]; then do_discord "$mode"; return; fi
   mkdir -p "$DATA"
   exec 9>"$DATA/.lock"; flock -n 9 || die "HaulMP setup is already running."
   [[ ! -f $LOG ]] || mv -f "$LOG" "$LOG.old"
   old=$(umask); umask 077; : >"$LOG"; umask "$old"
   exec > >(exec 9>&-; exec tee -a "$LOG") 2>&1
-  trap progress_close EXIT; trap '' PIPE
+  trap 'progress_close; discord_stop' EXIT; trap '' PIPE
   log "haulmp-oneclick $VERSION: $mode"
   if [[ $mode == install ]] || ! installed; then do_install; else add_menu; fi
   [[ $mode == install ]] || (( STARTED )) || do_launch
