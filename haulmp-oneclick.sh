@@ -4,11 +4,12 @@
 # Launch logic derived from haulmp-linux (MIT, haulmp-linux contributors).
 set -uo pipefail
 
-VERSION=0.1.3.1
+VERSION=0.1.4
 ETS2=227300
 PROTON=1493710                      # Proton Experimental
 SETUP_URL=https://accounts.haulmp.com/download
 WEBVIEW_URL='https://go.microsoft.com/fwlink/p/?LinkId=2124701'   # full x64 runtime
+REPO=chilliadx/haulmp-oneclick
 : "${HOME:?HOME is not set}"
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}/haulmp-oneclick
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/haulmp-oneclick
@@ -19,6 +20,7 @@ SELF=$(realpath "${BASH_SOURCE[0]}")
 STEAM='' GAME='' COMPAT='' PROTON_DIR='' RUNTIME='' RUNTIME_ID='' UI=term ZPID=''
 YES=0
 RELAY=''
+UPDATE_DIR=''
 STARTED=0                           # HaulMP's installer opened HaulMP itself
 LIBS=()
 
@@ -28,11 +30,14 @@ haulmp-oneclick $VERSION
   (no option)   install what is missing, then start HaulMP
   --install     install or repair, without starting HaulMP afterwards
   --check       show what is ready; changes nothing
+  --fix         find what is missing or broken and repair it
+  --report      copy a problem report to paste on GitHub or the forum
+  --update      get the newest version of this tool
   --discord-on  show your HaulMP status in Discord (off by default)
   --discord-off stop showing it
   --uninstall   remove this tool and its menu entry (keeps HaulMP and ETS2)
   --yes         do not ask questions
-Environment: STEAM_ROOT_OVERRIDE, HAULMP_BROWSER_FLAGS, PROTON_LOG=1
+Environment: STEAM_ROOT_OVERRIDE, HAULMP_BROWSER_FLAGS, HAULMP_NO_UPDATE_CHECK=1, PROTON_LOG=1
 U
 }
 
@@ -82,6 +87,16 @@ ask() {
     *) [[ -t 0 ]] || return 1
        local a; read -rp "$* [y/N] " a; [[ $a == [yY]* ]] ;;
   esac
+}
+
+tell() {   # a message that waits for OK
+  log "$*"
+  (( YES )) && return 0
+  case $UI in
+    zenity) zenity --info --no-markup --width=460 --title=HaulMP --text="$*" >/dev/null 2>&1 ;;
+    kdialog) kdialog --title HaulMP --msgbox "$*" >/dev/null 2>&1 ;;
+  esac
+  return 0
 }
 
 # ---------- tips ----------
@@ -355,6 +370,10 @@ run_setup() {
 # ---------- main jobs ----------
 add_menu() {
   mkdir -p "$DATA" "${MENU%/*}"
+  local have; have=$(tool_version "$DATA/haulmp-oneclick.sh")
+  if [[ $SELF != "$DATA/haulmp-oneclick.sh" && -n $have ]] && newer "$have" "$VERSION"; then
+    log "keeping the newer installed version $have"; return 0
+  fi
   [[ $SELF == "$DATA/haulmp-oneclick.sh" ]] || install -m 755 "$SELF" "$DATA/haulmp-oneclick.sh" || die "Could not install into $DATA"
   if [[ -d ${SELF%/*}/discord && ${SELF%/*} != "$DATA" ]]; then
     mkdir -p "$DATA/discord"
@@ -369,7 +388,19 @@ Exec="$DATA/haulmp-oneclick.sh"
 Icon=steam_icon_$ETS2
 Terminal=false
 Categories=Game;
-Actions=discord-on;discord-off;
+Actions=fix;report;update;discord-on;discord-off;
+
+[Desktop Action fix]
+Name=Fix HaulMP
+Exec="$DATA/haulmp-oneclick.sh" --fix
+
+[Desktop Action report]
+Name=Copy problem report
+Exec="$DATA/haulmp-oneclick.sh" --report
+
+[Desktop Action update]
+Name=Check for updates
+Exec="$DATA/haulmp-oneclick.sh" --update
 
 [Desktop Action discord-on]
 Name=Turn on Discord status
@@ -439,6 +470,7 @@ do_launch() {
   exe=$(launcher) || die "HaulMP is not installed. Run this again with --install."
   [[ -z $flags ]] || export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=$flags
   first_start_tip; memory_tip
+  update_notice 8>&- 9>&- &
   log "starting HaulMP version $(basename "$(dirname "${exe%/*}")")"
   discord_start
   in_prefix "$exe"; rc=$?
@@ -463,11 +495,206 @@ do_check() {
   row "App menu entry" test -f "$MENU" || bad=1
   return $bad
 }
+# ---------- fix ----------
+do_fix() {
+  local missing
+  ! haulmp_up || die "HaulMP is open. Close it first, then try again."
+  ! game_up || die "Close your running game first, then try again."
+  missing=$(do_check | sed -n 's/^MISSING  /- /p')
+  if [[ -n $missing ]]; then
+    log "missing: ${missing//$'\n'/ }"
+    ask "These parts are missing or not set up:"$'\n\n'"$missing"$'\n\n'"Repair them now? It may download files from Steam, Microsoft and haulmp.com." || { log "not repaired"; return 130; }
+    YES=1 do_install
+    missing=$(do_check | sed -n 's/^MISSING  /- /p')
+    [[ -z $missing ]] || die "These parts still need fixing:"$'\n\n'"$missing"$'\n\n'"Use \"Copy problem report\" to ask for help."
+    tell "Everything is repaired. You can start HaulMP now."
+    return 0
+  fi
+  log "nothing is missing"
+  if (( YES )); then return 0; fi
+  ask "Nothing is missing."$'\n\n'"If HaulMP still does not work, its official installer can install it again. Download and open it now?" || return 0
+  progress_open
+  start_steam
+  fetch "$SETUP_URL" "$CACHE/HaulMP-Setup.exe" 1000000 "HaulMP"
+  step "HaulMP's own installer is open. Follow its window."
+  run_setup "$CACHE/HaulMP-Setup.exe" && launcher >/dev/null || die "HaulMP's installer did not finish. Try again."
+  rm -f "${CACHE:?}/HaulMP-Setup.exe"
+  progress_close
+  (( STARTED )) || tell "HaulMP was installed again. You can start it now."
+}
+
+# ---------- problem report ----------
+# Removes names, addresses, IDs and anything that looks like a key. Reads stdin.
+clean_report() {
+  python3 -I -c '
+import os, pwd, re, socket, sys
+text = sys.stdin.buffer.read().decode("utf-8", "replace")
+home, steam = sys.argv[1:3]
+me = pwd.getpwuid(os.getuid())
+names = [(me.pw_name, "USER"), (os.path.basename(home), "USER"), (socket.gethostname(), "PC")]
+names += [(n.strip(), "USER") for n in me.pw_gecos.split(",")]
+try:
+    vdf = open(os.path.join(steam, "config/loginusers.vdf"), encoding="utf-8", errors="replace").read()
+    names += [(n, "STEAMUSER") for n in re.findall(r"\"(?:AccountName|PersonaName)\"\s+\"(.*?)\"", vdf)]
+except OSError:
+    pass
+text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+text = text.replace(os.path.realpath(home), "~").replace(home, "~")
+rules = [
+    (r"(https?://[^\s?#\"]+)[?#][^\s\"]*", r"\1?REMOVED"),
+    (r"(?i)\b(bearer|basic)\s+[\w.+/=~-]{6,}", r"\1 REMOVED"),
+    (r"(?i)\b([\w-]*(?:token|secret|password|passwd|session|cookie|auth|ticket|api[_-]?key)[\w-]*[\"\x27]?\s*[=:]\s*[\"\x27]?)[^\s\"\x27,;&]{4,}", r"\1REMOVED"),
+    (r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "EMAIL"),
+    (r"\b7656119\d{10}\b", "STEAMID"),
+    (r"\[?U:1:\d+\]?", "STEAMID"),
+    (r"(?<![\d.])(?<!oneclick )(?<!ersion )(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}(?![\d.]*\d)", "IP"),
+    (r"(?i)(?<![\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])", "IP"),
+    (r"(?i)(?<![\w:])(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}(?![\w:])", "IP"),
+    (r"\beyJ[\w-]+\.[\w-]+\.?[\w-]*", "REMOVED"),
+    (r"(?i)\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b", "ID"),
+    (r"(?<![\w/+-])(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{24,}", "REMOVED"),
+]
+for a, b in rules:
+    text = re.sub(a, b, text)
+for name, label in sorted(set(names), key=lambda n: -len(n[0])):
+    if len(name) >= 3 and name.lower() not in ("steam", "haulmp", "root", "localhost"):
+        text = re.sub(r"(?i)(?<![^\W_])" + re.escape(name) + r"(?![^\W_])", label, text)
+sys.stdout.buffer.write(text.encode())
+' "$HOME" "$STEAM"
+}
+to_clipboard() {  # file
+  if [[ -n ${WAYLAND_DISPLAY:-} ]] && command -v wl-copy >/dev/null && wl-copy --type text/plain <"$1" >/dev/null 2>&1; then return 0; fi
+  if [[ -n ${DISPLAY:-} ]] && command -v xclip >/dev/null && xclip -selection clipboard <"$1" >/dev/null 2>&1; then return 0; fi
+  if [[ -n ${DISPLAY:-} ]] && command -v xsel >/dev/null && xsel --clipboard --input <"$1" >/dev/null 2>&1; then return 0; fi
+  # KDE's own clipboard, when none of those are installed
+  command -v busctl >/dev/null && busctl --user --timeout=5 call org.kde.klipper /klipper org.kde.klipper.klipper \
+    setClipboardContents s "$(<"$1")" >/dev/null 2>&1
+}
+os_name() { ( . /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}" ); }
+make_report() {
+  local gpu f exe
+  gpu=$(lspci 2>/dev/null | sed -nE 's/^[^ ]+ (VGA|3D|Display)[^:]*: //p')
+  echo "haulmp-oneclick $VERSION"
+  echo "Distro:   $(os_name)"
+  echo "Kernel:   $(uname -r)"
+  echo "Desktop:  ${XDG_CURRENT_DESKTOP:-unknown} (${XDG_SESSION_TYPE:-unknown})"
+  echo "Graphics: ${gpu:-unknown}" | sed '2,$s/^/          /'
+  [[ ! -r /sys/module/nvidia/version ]] || echo "NVIDIA:   $(</sys/module/nvidia/version)"
+  echo "Memory:   $(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{printf "%.0f GB, %.0f GB free", t/1048576, a/1048576}' "${HAULMP_MEMINFO:-/proc/meminfo}")"
+  discover
+  [[ ! -r $PROTON_DIR/version ]] || echo "Proton:   $(<"$PROTON_DIR/version")"
+  if exe=$(launcher); then echo "HaulMP:   $(basename "$(dirname "${exe%/*}")")"; fi
+  if [[ -e $DATA/discord-on ]]; then echo "Discord:  on"; else echo "Discord:  off"; fi
+  echo; do_check
+  for f in "$LOG.old" "$LOG"; do
+    [[ -s $f ]] || continue
+    echo; echo "--- ${f##*/} (last 60 lines) ---"; tail -n 60 "$f"
+  done
+  return 0
+}
+do_report() {
+  local out=$DATA/report.txt body note old
+  command -v python3 >/dev/null || die "python3 is missing. Install it with your package manager."
+  mkdir -p "$DATA"; find_steam
+  body=$(make_report | clean_report) && [[ -n $body ]] || die "Could not make the report, so nothing was copied."
+  old=$(umask); umask 077; printf '```\n%s\n```\n' "${body//\`\`\`/}" | cut -c1-400 >"$out"; umask "$old"
+  if to_clipboard "$out"; then note="Copied. Read it, then paste it"; else note="Copy this text and paste it"; fi
+  note+=" on GitHub or the forum"
+  if (( YES )) || [[ $UI == term ]]; then cat "$out"; echo "$note. Saved as $out"; return 0; fi
+  case $UI in
+    zenity) zenity --text-info --width=760 --height=560 --title="$note" --filename="$out" >/dev/null 2>&1 ;;
+    kdialog) kdialog --title "$note" --textbox "$out" 760 560 >/dev/null 2>&1 ;;
+  esac
+  return 0
+}
+
+# ---------- updates ----------
+tool_version() { sed -nE 's/^VERSION=([0-9]+(\.[0-9]+)*)$/\1/p' "$1" 2>/dev/null | head -n1; }
+newer() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1) == "$1" ]]; }
+get() {  # url, file
+  curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 --max-filesize 10000000 -o "$2" "$1" 2>/dev/null
+}
+newest() {  # prints the newest published version that has both files
+  local f rc; f=$(mktemp) || return 1
+  get "https://api.github.com/repos/$REPO/releases?per_page=30" "$f" && python3 -I - "$f" <<'PY'
+import json, re, sys
+found = []
+for r in json.load(open(sys.argv[1], encoding="utf-8")):
+    m = re.fullmatch(r"v(\d+(?:\.\d+){1,3})", r.get("tag_name", ""))
+    files = {a.get("name") for a in r.get("assets", [])}
+    if m and not r.get("draft") and {"haulmp-oneclick.tar.gz", "SHA256SUMS"} <= files:
+        found.append((tuple(map(int, m[1].split("."))), m[1]))
+if not found:
+    sys.exit(1)
+print(max(found)[1])
+PY
+  rc=$?; rm -f "$f"; return $rc
+}
+update_notice() {  # at most once a day, never holds up the game
+  local v stamp=$DATA/update-check
+  [[ -z ${HAULMP_NO_UPDATE_CHECK:-} ]] || return 0
+  [[ -z $(find "$stamp" -mmin -1440 2>/dev/null) ]] || return 0
+  : >"$stamp"
+  v=$(newest 2>/dev/null) && newer "$v" "$VERSION" || return 0
+  log "version $v is available"
+  [[ $UI == term ]] || ! command -v notify-send >/dev/null ||
+    notify-send -a HaulMP -i steam_icon_$ETS2 "HaulMP One-Click $v is available" \
+      "After playing, right-click HaulMP in your app menu and choose Check for updates." 2>/dev/null
+  return 0
+}
+unpack_update() {  # archive, folder: takes only the files we install
+  python3 -I - "$1" "$2" <<'PY'
+import os, sys, tarfile
+src, out = sys.argv[1:]
+with tarfile.open(src, "r:gz") as t:
+    for w in ("haulmp-oneclick.sh", "discord/haulmp-discord.exe", "discord/relay.py"):
+        m = t.getmember("haulmp-oneclick/" + w)
+        if not m.isfile() or m.size > 5000000:
+            sys.exit("unexpected file")
+        p = os.path.join(out, w)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(t.extractfile(m).read())
+PY
+}
+do_update() {
+  local have v d url sum f mode
+  have=$(tool_version "$DATA/haulmp-oneclick.sh")
+  [[ -n $have ]] || die "This tool is not installed yet. Start it once without options first."
+  exec 9>"$DATA/.lock"; flock -n 9 || die "HaulMP is open or being set up. Close it first, then try again."
+  v=$(newest 2>/dev/null) || die "Could not check for updates. Check your connection and try again."
+  if ! newer "$v" "$have"; then tell "You have the newest version ($have)."; return 0; fi
+  ask "Version $v is available. You have $have."$'\n\n'"Download it from GitHub and install it? HaulMP and ETS2 are not changed." || { log "not updated"; return 130; }
+  mkdir -p "$CACHE"; d=$(mktemp -d "$CACHE/update.XXXXXX") || die "Could not make a temporary folder."
+  UPDATE_DIR=$d; trap 'rm -rf "${UPDATE_DIR:?}"' EXIT
+  url=https://github.com/$REPO/releases/download/v$v
+  get "$url/haulmp-oneclick.tar.gz" "$d/haulmp-oneclick.tar.gz" && get "$url/SHA256SUMS" "$d/SHA256SUMS" ||
+    die "Could not download the update. Nothing was changed."
+  sum=$(sed -nE 's/^([0-9a-f]{64}) [ *]haulmp-oneclick\.tar\.gz$/\1/p' "$d/SHA256SUMS" | head -n1)
+  [[ -n $sum && $(sha256sum "$d/haulmp-oneclick.tar.gz" | cut -d' ' -f1) == "$sum" ]] ||
+    die "The update did not match its checksum. Nothing was changed."
+  unpack_update "$d/haulmp-oneclick.tar.gz" "$d/new" 2>/dev/null &&
+    [[ $(tool_version "$d/new/haulmp-oneclick.sh") == "$v" ]] && bash -n "$d/new/haulmp-oneclick.sh" 2>/dev/null ||
+    die "The update is not complete. Nothing was changed."
+  # Copy beside the old files first, then swap; the main script goes last.
+  mkdir -p "$DATA/discord"
+  local files=(discord/haulmp-discord.exe discord/relay.py haulmp-oneclick.sh)
+  for f in "${files[@]}"; do
+    mode=644; [[ $f != *.sh ]] || mode=755
+    install -m $mode "$d/new/$f" "$DATA/$f.new" || die "Could not write the update. The old version is still in place."
+  done
+  for f in "${files[@]}"; do
+    mv -f "$DATA/$f.new" "$DATA/$f" || die "The update did not finish. Download the package from GitHub again."
+  done
+  bash "$DATA/haulmp-oneclick.sh" --menu 9>&- >/dev/null || log "the app menu entry will refresh the next time HaulMP starts"
+  tell "Updated to $v."
+}
+
 do_uninstall() {
   ask "Remove the HaulMP one-click tool? HaulMP itself and ETS2 stay installed." || return 130
   local f
   for f in WebView2.exe WebView2.exe.part HaulMP-Setup.exe HaulMP-Setup.exe.part; do rm -f "${CACHE:?}/$f"; done
-  for f in haulmp-oneclick.sh haulmp.log haulmp.log.old .lock discord-on discord/haulmp-discord.exe discord/relay.py; do rm -f "${DATA:?}/$f"; done
+  for f in haulmp-oneclick.sh haulmp.log haulmp.log.old .lock report.txt update-check discord-on discord/haulmp-discord.exe discord/relay.py; do rm -f "${DATA:?}/$f"; done
   rm -f "${MENU:?}"
   rmdir "$DATA/discord" "$DATA" "$CACHE" 2>/dev/null
   echo "Removed."
@@ -478,6 +705,7 @@ main() {
   for a in "$@"; do
     case $a in
       --install) mode=install ;; --check) mode=check ;; --uninstall) mode=uninstall ;;
+      --fix) mode=fix ;; --report) mode=report ;; --update) mode=update ;; --menu) mode=menu ;;
       --discord-on) mode=on ;; --discord-off) mode=off ;;
       --yes) YES=1 ;; -h|--help) usage; return 0 ;; *) usage >&2; return 2 ;;
     esac
@@ -487,6 +715,9 @@ main() {
   pick_ui
   if [[ $mode == uninstall ]]; then do_uninstall; return; fi
   if [[ $mode == on || $mode == off ]]; then do_discord "$mode"; return; fi
+  if [[ $mode == report ]]; then do_report; return; fi
+  if [[ $mode == update ]]; then do_update; return; fi
+  if [[ $mode == menu ]]; then add_menu; return; fi
   mkdir -p "$DATA"
   exec 9>"$DATA/.lock"; flock -n 9 || die "HaulMP setup is already running."
   [[ ! -f $LOG ]] || mv -f "$LOG" "$LOG.old"
@@ -494,6 +725,7 @@ main() {
   exec > >(exec 9>&-; exec tee -a "$LOG") 2>&1
   trap 'progress_close; discord_stop' EXIT; trap '' PIPE
   log "haulmp-oneclick $VERSION: $mode"
+  if [[ $mode == fix ]]; then do_fix; return; fi
   if [[ $mode == install ]] || ! installed; then do_install; else add_menu; fi
   [[ $mode == install ]] || (( STARTED )) || do_launch
 }

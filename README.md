@@ -41,9 +41,19 @@ Off by default. To show your HaulMP status in Discord or Vesktop, right-click **
 
 It uses a small helper that runs beside HaulMP and passes its status messages to Discord on your PC. It does not touch HaulMP, ETS2 or the anti-cheat, but HaulMP's team has not approved it, so use it at your own risk. The source is in [`discord/`](discord), and `discord/build.sh` rebuilds the same `haulmp-discord.exe`.
 
+## Fix, report, update
+
+New in 0.1.4. Right-click **HaulMP** in your app menu:
+
+- **Fix HaulMP** finds what is missing and repairs it. If nothing is missing, it offers to run HaulMP's official installer again.
+- **Copy problem report** copies your distro, graphics card, the check results and the end of the log, ready to paste. It removes names, email and IP addresses, Steam IDs and anything that looks like a key, and shows you the text. Read it before you post it. Nothing is sent anywhere.
+- **Check for updates** gets the newest version of this tool from GitHub, after asking you.
+
+When you start HaulMP, it asks GitHub at most once a day if there is a new version, and only tells you. To turn that off, set `HAULMP_NO_UPDATE_CHECK=1`.
+
 ## Options
 
-`--check` shows what is ready, `--install` repairs, `--uninstall` removes this tool but keeps HaulMP and ETS2.
+`--check` shows what is ready, `--install` installs without starting HaulMP, `--fix`, `--report` and `--update` do the same as the menu, `--uninstall` removes this tool but keeps HaulMP and ETS2.
 
 HaulMP's embedded browser keeps its normal sandbox. If its window is blank, try `HAULMP_BROWSER_FLAGS="--disable-gpu-compositing" ./haulmp-oneclick.sh`
 
@@ -55,9 +65,9 @@ HaulMP's embedded browser keeps its normal sandbox. If its window is blank, try 
 - **Stutter on busy servers:** close your browser and other big apps, and lower texture quality. 16 GB of memory can run low.
 - **No Discord status:** turn it on first (see above), and open Discord before HaulMP.
 
-The log is `~/.local/share/haulmp-oneclick/haulmp.log`. Remove personal details before sharing it.
+Try **Fix HaulMP** first. The full log is `~/.local/share/haulmp-oneclick/haulmp.log`. Remove personal details before sharing it.
 
-When reporting a problem, include your distro, desktop, graphics card and the output of `./haulmp-oneclick.sh --check`.
+When reporting a problem, use **Copy problem report** and paste the result.
 
 ## Tests
 
